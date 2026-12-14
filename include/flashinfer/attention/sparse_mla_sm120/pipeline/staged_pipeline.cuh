@@ -17,12 +17,15 @@ __device__ inline void StoreHandoff<Even, Odd, ProducerThreads, ConsumerThreads>
   bar_sync_alt<Even, Odd, PARTICIPANTS>(slot);
 }
 
-template <int Even, int Odd, int WriterThreads, int ReaderThreads>
-__device__ inline void SlotRelease<Even, Odd, WriterThreads, ReaderThreads>::acquire(int slot) {
+template <int Even, int Odd, int WriterThreads, int ReaderThreads, bool AsyncProxyWriter>
+__device__ inline void
+SlotRelease<Even, Odd, WriterThreads, ReaderThreads, AsyncProxyWriter>::acquire(int slot) {
   bar_sync_alt<Even, Odd, PARTICIPANTS>(slot);
 }
-template <int Even, int Odd, int WriterThreads, int ReaderThreads>
-__device__ inline void SlotRelease<Even, Odd, WriterThreads, ReaderThreads>::release(int slot) {
+template <int Even, int Odd, int WriterThreads, int ReaderThreads, bool AsyncProxyWriter>
+__device__ inline void
+SlotRelease<Even, Odd, WriterThreads, ReaderThreads, AsyncProxyWriter>::release(int slot) {
+  if constexpr (AsyncProxyWriter) fence_proxy_async_shared_read_release();
   bar_arrive_alt<Even, Odd, PARTICIPANTS>(slot);
 }
 
@@ -49,6 +52,12 @@ __device__ inline void BulkReady::expect(uint64_t* barrier, uint32_t bytes) {
   mbarrier_arrive_expect_tx(barrier, bytes);
 }
 
+template <int Arrivals>
+__device__ inline void AsyncBulkFree<Arrivals>::publish(uint64_t* barrier) {
+  fence_proxy_async_shared_read_release();
+  mbarrier_arrive(barrier);
+}
+
 template <int Slots, int ReadyArrivals, int FreeArrivals>
 template <typename Phase>
 __device__ inline void AsyncRing<Slots, ReadyArrivals, FreeArrivals>::advance(int& slot,
@@ -61,6 +70,23 @@ __device__ inline void AsyncRing<Slots, ReadyArrivals, FreeArrivals>::advance(in
 template <int Slots, int ReadyArrivals, int FreeArrivals>
 __device__ inline void AsyncRing<Slots, ReadyArrivals, FreeArrivals>::init(uint64_t* ready,
                                                                            uint64_t* free) {
+#pragma unroll
+  for (int slot = 0; slot < Slots; ++slot) {
+    Ready::init(ready + slot);
+    Free::init(free + slot);
+  }
+}
+
+template <int Slots, int FreeArrivals>
+template <typename Phase>
+__device__ inline void AsyncBulkRing<Slots, FreeArrivals>::advance(int& slot, Phase& phase) {
+  if (++slot == Slots) {
+    slot = 0;
+    phase ^= 1;
+  }
+}
+template <int Slots, int FreeArrivals>
+__device__ inline void AsyncBulkRing<Slots, FreeArrivals>::init(uint64_t* ready, uint64_t* free) {
 #pragma unroll
   for (int slot = 0; slot < Slots; ++slot) {
     Ready::init(ready + slot);

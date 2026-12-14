@@ -1,12 +1,13 @@
 // Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
-#include <cute/arch/copy_sm90_tma.hpp>
 #include <cute/atom/copy_traits_sm75.hpp>
 #include <cute/atom/mma_traits_sm120.hpp>
 #include <cutlass/pipeline/sm90_pipeline.hpp>
+#include <flashinfer/attention/sparse_mla_sm120/arch/barrier.cuh>
 #include <flashinfer/attention/sparse_mla_sm120/common/zero_row.cuh>
 #include <flashinfer/attention/sparse_mla_sm120/kernels/cute_prefill/common.cuh>
+#include <flashinfer/attention/sparse_mla_sm120/kernels/cute_prefill/nvfp4_copy.cuh>
 namespace flashinfer::sparse_mla_sm120::dsv4_fp8_splitkv_decode {
 using namespace cute_prefill;
 struct Params : PagedParams {
@@ -219,12 +220,12 @@ __global__ __launch_bounds__((HeadGroups * 4 + 1) * 32, 1) void decode(Params p)
         const uint8_t* data =
             id >= 0 ? cache_row<Inline, false, AllowPageGap>(p, extra, id) : sparse_mla_zero_row;
         if constexpr (Inline) {
-          SM90_BULK_COPY_G2S::copy(data, barrier, sm.kv[slot] + n * 528, 528);
+          SM120_BULK_COPY_G2S::copy(data, barrier, sm.kv[slot] + n * 528, 528);
         } else {
           const uint8_t* sf =
               id >= 0 ? cache_row<Inline, true, AllowPageGap>(p, extra, id) : sparse_mla_zero_row;
-          SM90_BULK_COPY_G2S::copy(data, barrier, sm.kv[slot] + n * 528, 512);
-          SM90_BULK_COPY_G2S::copy(sf, barrier, sm.kv[slot] + n * 528 + 512, 16);
+          SM120_BULK_COPY_G2S::copy(data, barrier, sm.kv[slot] + n * 528, 512);
+          SM120_BULK_COPY_G2S::copy(sf, barrier, sm.kv[slot] + n * 528 + 512, 16);
         }
       }
       pipeline.producer_commit(write_state);
@@ -523,7 +524,9 @@ __global__ __launch_bounds__((HeadGroups * 4 + 1) * 32, 1) void decode(Params p)
       }
     }
     // Last consumer releases this stage to the loader; other stages can
-    // overlap.
+    // overlap. Fence generic-proxy shared reads before arriving on the
+    // empty barrier so the loader's cp.async.bulk refill cannot race them.
+    fence_proxy_async_shared_read_release();
     pipeline.consumer_release(read_state);
     ++read_state;
   }

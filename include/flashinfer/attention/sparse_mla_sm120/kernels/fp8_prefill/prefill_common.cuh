@@ -93,7 +93,8 @@ struct Fp8PrefillSync {
   using WeightsFree =
       flashinfer::sparse_mla_sm120::pipeline::SlotRelease<8, 9, QkThreads, XvThreads>;
   template <int IoThreads, int MathThreads>
-  using KvFree = flashinfer::sparse_mla_sm120::pipeline::SlotRelease<1, 5, IoThreads, MathThreads>;
+  using KvFree =
+      flashinfer::sparse_mla_sm120::pipeline::AsyncSlotRelease<1, 5, IoThreads, MathThreads>;
 };
 
 template <ModelType MT, int PAGE_BLOCK_SIZE>

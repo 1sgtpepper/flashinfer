@@ -107,7 +107,7 @@ __global__ void __launch_bounds__(DECODE_BLOCK_THREADS) sparse_mla_decode_dsv4_n
   __shared__ bf16 sm_p_full[HPB][DECODE_CAND_WINDOW];
   const int32_t* idx_base = indices + (size_t)token_idx * TOPK;
 
-  using Ring = pipeline::AsyncRing<DECODE_KV_BUF_COUNT>;
+  using Ring = pipeline::AsyncBulkRing<DECODE_KV_BUF_COUNT, DECODE_MATH_THREADS>;
   if (threadIdx.x == 0) Ring::init(sm.mbar_full(0), sm.mbar_empty(0));
   __syncthreads();
 
@@ -375,7 +375,7 @@ __global__ void __launch_bounds__(DECODE_BLOCK_THREADS) sparse_mla_decode_dsv4_n
     }
 
     bar_sync_t<Dsv4Nvfp4Sync::MATH, DECODE_MATH_THREADS>();
-    if (threadIdx.x == 0) Ring::Free::publish(sm.mbar_empty(raw_consumer_slot));
+    Ring::Free::publish(sm.mbar_empty(raw_consumer_slot));
     Ring::advance(raw_consumer_slot, raw_ready_phase);
   }
 

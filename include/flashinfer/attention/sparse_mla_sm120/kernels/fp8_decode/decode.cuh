@@ -229,9 +229,11 @@ __global__ void __launch_bounds__(
   const int32_t* idx_base = indices + (size_t)t_idx * indices_stride_elems;
 
   // mbar_full: leader arrives + expect_tx, bulk completion drives tx.
-  // mbar_empty: math signaling thread arrives. mbar.try_wait.parity has no
-  // implicit memory fence — consumer must acq-rel via bar_sync after wait.
-  using Ring = flashinfer::sparse_mla_sm120::pipeline::AsyncRing<Cfg::KV_BUF_COUNT>;
+  // mbar_empty: every math thread fences its generic-proxy shared reads and
+  // arrives directly. mbar.try_wait.parity has no implicit memory fence —
+  // consumer must acq-rel via bar_sync after wait.
+  using Ring =
+      flashinfer::sparse_mla_sm120::pipeline::AsyncBulkRing<Cfg::KV_BUF_COUNT, Cfg::MATH_THREADS>;
   if (threadIdx.x == 0) {
     Ring::init(sm.mbar_full(0), sm.mbar_empty(0));
     if constexpr (GatherSchedule::RAW_PIPELINE) {
@@ -349,6 +351,9 @@ __global__ void __launch_bounds__(
                                                       SCALE_BYTES_PER_TOKEN) = scale_word[e];
       }
       __threadfence_block();
+      static_assert(Cfg::IO_THREADS == 32,
+                    "Single-warp __syncwarp before BulkReady::expect assumes one IO warp");
+      __syncwarp();
     }
 
     if (lane == 0) {
@@ -773,10 +778,11 @@ __global__ void __launch_bounds__(
     // is fully drained before consumer_release lets IO overwrite the slot.
     bar_sync_t<Cfg::MATH_BARRIER, Cfg::MATH_THREADS>();
 
-    // Release the slot to IO (single signaling thread arrives mbar_empty).
+    // Release the slot to IO (every math thread fences its generic-proxy
+    // shared reads and arrives directly on mbar_empty).
     if constexpr (GatherSchedule::RAW_PIPELINE) {
       GatherSchedule::KvFree::release(buf);
-    } else if (threadIdx.x == 0) {
+    } else {
       Ring::Free::publish(sm.mbar_empty(cons_idx));
     }
     Ring::advance(cons_idx, cons_phase);

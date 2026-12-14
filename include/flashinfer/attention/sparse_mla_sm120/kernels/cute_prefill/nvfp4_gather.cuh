@@ -72,11 +72,13 @@ __device__ __forceinline__ void cute_gather_tile(
   const uint8_t* source =
       index >= 0 ? cache + size_t(page) * page_stride + Layout::data_offset(size_t(local))
                  : sparse_mla_zero_row;
+  // Synchronize all gather warps before entry 0's arrive_and_expect_tx so every
+  // thread's ordinary scale stores happen-before the generic-proxy release.
+  cutlass::arch::NamedBarrier::sync(
+      GatherThreads, static_cast<cutlass::arch::ReservedNamedBarriers>(Dsv4Nvfp4Sync::GATHER));
   if (entry == 0)
     cutlass::arch::ClusterTransactionBarrier::arrive_and_expect_tx(
         ready, Candidates * Layout::DATA_BYTES_PER_TOKEN);
-  cutlass::arch::NamedBarrier::sync(
-      GatherThreads, static_cast<cutlass::arch::ReservedNamedBarriers>(Dsv4Nvfp4Sync::GATHER));
   cute::SM120_BULK_COPY_G2S::copy(source, ready, packed + size_t(entry) * Stride,
                                   Layout::PACKED_NOPE_BYTES);
   cute::SM120_BULK_COPY_G2S::copy(source + Layout::PACKED_NOPE_BYTES, ready,

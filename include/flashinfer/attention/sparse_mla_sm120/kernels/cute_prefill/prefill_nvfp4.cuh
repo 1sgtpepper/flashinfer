@@ -18,6 +18,7 @@
 
 #include <cutlass/arch/barrier.h>
 
+#include "../../arch/barrier.cuh"
 #include "../../common/lse.cuh"
 #include "../../common/zero_row.cuh"
 #include "../../compute/nvfp4_vt.cuh"
@@ -219,6 +220,9 @@ __global__ void __launch_bounds__(STREAMING_BLOCK_THREADS, 1) sparse_mla_prefill
       prepare_nvfp4_vt_from_smem<STREAMING_IO_WARPS * 32, STREAMING_KV_SMEM_STRIDE,
                                  STREAMING_MATH_THREADS>(sm.kv_fp4(buf), sm.kv_sc(buf),
                                                          sm.vt_data(vt_slot), sm.vt_sc(vt_slot));
+      // Fence IO warps' generic-proxy reads of sm.kv_fp4(buf) before a future
+      // iteration refills the same raw slot via cp.async.bulk.
+      fence_proxy_async_shared_read_release();
       cutlass::arch::NamedBarrier::sync(
           STREAMING_IO_WARPS * 32,
           static_cast<cutlass::arch::ReservedNamedBarriers>(Dsv4Nvfp4Sync::VT_PRODUCER));
@@ -574,6 +578,7 @@ __global__ void __launch_bounds__(STREAMING_BLOCK_THREADS, 1) sparse_mla_prefill
     cutlass::arch::NamedBarrier::sync(
         STREAMING_MATH_THREADS,
         static_cast<cutlass::arch::ReservedNamedBarriers>(Dsv4Nvfp4Sync::MATH));
+    fence_proxy_async_shared_read_release();
     Barrier::arrive(sm.mbar_empty(raw_consumer_slot));
     if (++raw_consumer_slot == STREAMING_KV_BUF_COUNT) {
       raw_consumer_slot = 0;

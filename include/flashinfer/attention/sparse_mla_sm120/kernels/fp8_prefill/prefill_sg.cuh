@@ -648,9 +648,14 @@ __global__ void __launch_bounds__((Fp8PrefillResources<MT, QkMode, GatherSchedul
     // the bulk completion event.
     auto issue_tile = [&](int t, int staged) {
       const int buf = t & 1;
-      io_gather_scales<MT, PAGE_BLOCK_SIZE, Cfg::BI, Cfg::IO_THREADS>(
-          sm.kv_scale_buf(buf), staged, KV_cache, io_tid, kv_stride_bytes, pg);
-      __threadfence_block();
+      if constexpr (!KV::SCALE_IN_KV_SMEM) {
+        static_assert(Cfg::BI <= 32,
+                      "Multi-warp scale gather requires a CTA sync before BulkReady::expect");
+        io_gather_scales<MT, PAGE_BLOCK_SIZE, Cfg::BI, Cfg::IO_THREADS>(
+            sm.kv_scale_buf(buf), staged, KV_cache, io_tid, kv_stride_bytes, pg);
+        __threadfence_block();
+        if (io_tid < 32) __syncwarp();
+      }
       io_bulk_gather_tile<MT, PAGE_BLOCK_SIZE, Cfg::L2_EVICT_FIRST, Cfg::BI, Cfg::IO_THREADS>(
           sm.kv_buf(buf), staged, KV_cache, sm.mbar_kv + buf, io_tid, kv_stride_bytes, kv_l2_policy,
           pg);

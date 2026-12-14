@@ -71,8 +71,10 @@ __device__ void gather_tile(const uint8_t* cache, const int32_t* indices, int ch
   const uint8_t* source =
       index >= 0 ? cache + size_t(page) * page_stride + Layout::data_offset(size_t(local))
                  : sparse_mla_zero_row;
-  if (entry == 0) pipeline::BulkReady::expect(ready, Candidates * Layout::DATA_BYTES_PER_TOKEN);
+  // Synchronize all gather warps before entry 0's arrive_expect_tx so every
+  // thread's ordinary scale stores happen-before the generic-proxy release.
   pipeline::RoleSync<Dsv4Nvfp4Sync::GATHER, GatherThreads>::wait();
+  if (entry == 0) pipeline::BulkReady::expect(ready, Candidates * Layout::DATA_BYTES_PER_TOKEN);
   cp_async_bulk_g2s(packed + size_t(entry) * Stride, source, Layout::PACKED_NOPE_BYTES, ready);
   cp_async_bulk_g2s(rope + size_t(entry) * Layout::D_ROPE, source + Layout::PACKED_NOPE_BYTES,
                     Layout::ROPE_BYTES, ready);

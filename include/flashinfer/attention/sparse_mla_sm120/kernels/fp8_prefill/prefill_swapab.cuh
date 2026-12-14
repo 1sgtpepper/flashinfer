@@ -125,7 +125,7 @@ __global__ void __launch_bounds__(BLOCK_THREADS, 1)
   extern __shared__ char smem_raw[];
   auto sm = SmemPtrsSwapAB<MT>::init(smem_raw, warp_rank < N_MATH_WARPS ? warp_rank : 0);
 
-  using Ring = flashinfer::sparse_mla_sm120::pipeline::AsyncRing<2, 1, N_MATH_WARPS>;
+  using Ring = flashinfer::sparse_mla_sm120::pipeline::AsyncBulkRing<2, MATH_THREADS>;
   if (threadIdx.x == 0) Ring::init(sm.mbar_kv, sm.mbar_wr);
   flashinfer::sparse_mla_sm120::pipeline::RoleSync<Fp8PrefillSync::CTA_INIT, BLOCK_THREADS>::wait();
 
@@ -431,7 +431,7 @@ __global__ void __launch_bounds__(BLOCK_THREADS, 1)
         }
       }
 
-      if (lane == 0) Ring::Free::publish(sm.mbar_wr + buf);
+      Ring::Free::publish(sm.mbar_wr + buf);
       if (buf == 1) kv_phase ^= 1;
     }
 

@@ -60,6 +60,23 @@ __device__ __forceinline__ void bar_sync_alt(int parity) {
     bar_sync_t<ID_EVEN, CNT>();
 }
 
+// Orders prior generic-proxy shared-memory reads (ldmatrix / ld.shared) on this
+// thread before a subsequent consumer-release barrier (mbarrier.arrive /
+// barrier.cta.arrive) that authorizes an async-proxy cp.async.bulk refill.
+// On CUDA >= 13.4, uses the read-only release proxy fence (lowers to a
+// scoreboard-draining NOP on SM120 without MEMBAR.ALL.CTA); on older toolchains
+// falls back to fence.proxy.async.shared::cta.
+__device__ __forceinline__ void fence_proxy_async_shared_read_release() {
+#if defined(__CUDACC_VER_MAJOR__) && \
+    (__CUDACC_VER_MAJOR__ > 13 || (__CUDACC_VER_MAJOR__ == 13 && __CUDACC_VER_MINOR__ >= 4))
+  asm volatile(
+      "fence.proxy.async::generic.release.sync_restrict::shared::cluster::read.cluster;\n" ::
+          : "memory");
+#else
+  asm volatile("fence.proxy.async.shared::cta;\n" ::: "memory");
+#endif
+}
+
 // mbarrier (SM90+) for async copy tracking
 __device__ __forceinline__ void mbarrier_init(uint64_t* mbar, uint32_t count) {
   uint32_t addr = static_cast<uint32_t>(__cvta_generic_to_shared(mbar));

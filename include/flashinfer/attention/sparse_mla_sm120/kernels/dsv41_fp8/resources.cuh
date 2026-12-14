@@ -8,8 +8,8 @@
 
 namespace flashinfer::sparse_mla_sm120::kernels::dsv41_fp8 {
 
+using pipeline::AsyncSlotRelease;
 using pipeline::RoleSync;
-using pipeline::SlotRelease;
 using pipeline::StoreHandoff;
 
 struct Dsv41MixedCacheSharedLayout {
@@ -61,8 +61,8 @@ struct Dsv41MixedCacheRoleResources : Dsv41MixedCacheSharedLayout {
 };
 
 struct Dsv41MixedCacheDecodeResources : Dsv41MixedCacheRoleResources<1, 240> {
-  using RawFree = SlotRelease<8, 9, GROUP_THREADS, GROUP_THREADS>;
-  using KvFree = SlotRelease<4, 5, GROUP_THREADS, MATH_THREADS>;
+  using RawFree = AsyncSlotRelease<8, 9, GROUP_THREADS, GROUP_THREADS>;
+  using KvFree = AsyncSlotRelease<4, 5, GROUP_THREADS, MATH_THREADS>;
   using KvReady = StoreHandoff<6, 7, GROUP_THREADS, MATH_THREADS>;
   using GatherSync = RoleSync<10, GROUP_THREADS>;
 };
@@ -71,8 +71,8 @@ struct Dsv41MixedCachePrefillResources : Dsv41MixedCacheRoleResources<2, 176> {
   static constexpr bool RAW_PIPELINE = true;
   static constexpr int QK_THREADS = GROUP_THREADS;
   static constexpr int XV_THREADS = GROUP_THREADS;
-  using RawFree = SlotRelease<14, 15, GROUP_THREADS, GROUP_THREADS>;
-  using KvFree = SlotRelease<1, 5, GROUP_THREADS, QK_THREADS + XV_THREADS>;
+  using RawFree = AsyncSlotRelease<14, 15, GROUP_THREADS, GROUP_THREADS>;
+  using KvFree = AsyncSlotRelease<1, 5, GROUP_THREADS, QK_THREADS + XV_THREADS>;
   using KvReady = StoreHandoff<12, 13, GROUP_THREADS, QK_THREADS>;
   using GatherSync = RoleSync<11, GROUP_THREADS>;
 };

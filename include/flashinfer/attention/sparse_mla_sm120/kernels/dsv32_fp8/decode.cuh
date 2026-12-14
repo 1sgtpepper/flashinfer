@@ -159,7 +159,8 @@ __global__ void __launch_bounds__(DSV32_BLOCK_THREADS) sparse_mla_decode_dsv3_2_
   __shared__ bf16 sm_p_full[HPB][DSV32_BI];  // 2 KB static
   const int32_t* idx_base = indices + (size_t)t_idx * stride_indices_token;
 
-  using Ring = flashinfer::sparse_mla_sm120::pipeline::AsyncRing<DSV32_KV_BUF_COUNT>;
+  using Ring =
+      flashinfer::sparse_mla_sm120::pipeline::AsyncBulkRing<DSV32_KV_BUF_COUNT, DSV32_MATH_THREADS>;
   if (threadIdx.x == 0) Ring::init(sm.mbar_full(0), sm.mbar_empty(0));
   __syncthreads();
 
@@ -530,10 +531,9 @@ __global__ void __launch_bounds__(DSV32_BLOCK_THREADS) sparse_mla_decode_dsv3_2_
     // is fully drained before consumer_release lets IO overwrite the slot.
     bar_sync_t<DSV32_MATH_BARRIER, DSV32_MATH_THREADS>();
 
-    // Release the slot to IO.
-    if (threadIdx.x == 0) {
-      Ring::Free::publish(sm.mbar_empty(cons_idx));
-    }
+    // Release the slot to IO (every math thread fences its generic-proxy
+    // shared reads and arrives directly on mbar_empty).
+    Ring::Free::publish(sm.mbar_empty(cons_idx));
     Ring::advance(cons_idx, cons_phase);
   }  // chunk loop
 

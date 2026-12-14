@@ -89,7 +89,7 @@ __global__ void __launch_bounds__(STREAMING_BLOCK_THREADS, 1)
   auto sm = StreamingNVFP4Smem::init(smem_raw);
   const int32_t* idx_base = indices + (size_t)token_idx * TOPK;
 
-  using RawRing = pipeline::AsyncRing<STREAMING_KV_BUF_COUNT, 1, STREAMING_MATH_THREADS>;
+  using RawRing = pipeline::AsyncBulkRing<STREAMING_KV_BUF_COUNT, STREAMING_MATH_THREADS>;
   using VtRing = pipeline::AsyncRing<STREAMING_VT_PIPE_STAGES, STREAMING_IO_WARPS * 32,
                                      STREAMING_MATH_THREADS>;
   if (threadIdx.x == 0) {
@@ -160,6 +160,9 @@ __global__ void __launch_bounds__(STREAMING_BLOCK_THREADS, 1)
       prepare_nvfp4_vt_from_smem<STREAMING_IO_WARPS * 32, STREAMING_KV_SMEM_STRIDE,
                                  STREAMING_MATH_THREADS>(sm.kv_fp4(buf), sm.kv_sc(buf),
                                                          sm.vt_data(vt_slot), sm.vt_sc(vt_slot));
+      // Fence IO warps' generic-proxy reads of sm.kv_fp4(buf) before a future
+      // iteration refills the same raw slot via cp.async.bulk.
+      fence_proxy_async_shared_read_release();
       pipeline::RoleSync<Dsv4Nvfp4Sync::VT_PRODUCER, STREAMING_IO_WARPS * 32>::wait();
       VtRing::Ready::publish(sm.mbar_vt_full(vt_slot));
       vt_free_phase[vt_slot] ^= 1;
